@@ -121,12 +121,19 @@ const NAT = {
 };
 
 async function api(method, path, body) {
-  const opt = { method, headers: {} };
+  // A request that never completes must not hold one of the browser's few
+  // connections to this page forever.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  const opt = { method, headers: {}, signal: ctl.signal };
   if (body !== undefined) {
     opt.headers['Content-Type'] = 'application/json';
     opt.body = JSON.stringify(body);
   }
-  const r = await fetch(path, opt);
+  let r;
+  try { r = await fetch(path, opt); } catch (e) {
+    throw new Error(e.name === 'AbortError' ? 'Служба BeamWG не отвечает' : e.message);
+  } finally { clearTimeout(timer); }
   let data = null;
   try { data = await r.json(); } catch { /* empty body */ }
   if (!r.ok) {
@@ -149,14 +156,22 @@ function setDown(down) {
 function nets() { return (S.st && S.st.networks) || []; }
 function netById(id) { return nets().find((n) => n.id === id) || null; }
 
-async function refresh() {
-  try {
-    S.st = await api('GET', '/api/state');
-    setDown(false);
-    render();
-  } catch (e) {
-    if (!S.down) console.warn(e);
+let refreshing = null;
+function refresh() {
+  if (!refreshing) {
+    refreshing = (async () => {
+      try {
+        S.st = await api('GET', '/api/state');
+        setDown(false);
+        render();
+      } catch (e) {
+        if (!S.down) console.warn(e);
+      } finally {
+        refreshing = null;
+      }
+    })();
   }
+  return refreshing;
 }
 
 function upsertNetwork(st) {
@@ -278,8 +293,35 @@ function pathBadge(n, m) {
 
 // ------------------------------------------------------------ main window
 
+// Status updates arrive several times a second while traffic flows.
+// Rebuilding the page for each of them made clicks get lost (the button
+// was replaced between mouse down and mouse up), so renders are coalesced,
+// skipped when nothing visible changed, and held while a mouse button is
+// pressed or a menu is open.
+let renderTimer = null;
+let lastRender = 0;
+let pointerDown = false;
+let lastSig = '';
+document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+document.addEventListener('pointerup', () => { pointerDown = false; if (renderTimer === null) render(); }, true);
+document.addEventListener('pointercancel', () => { pointerDown = false; }, true);
+
 function render() {
+  if (renderTimer !== null) return;
+  const wait = Math.max(0, 400 - (Date.now() - lastRender));
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    if (pointerDown || document.querySelector('.menu')) { renderTimer = setTimeout(() => { renderTimer = null; render(); }, 300); return; }
+    lastRender = Date.now();
+    renderNow();
+  }, wait);
+}
+
+function renderNow() {
   if (!S.st) return;
+  const sig = JSON.stringify([S.st, S.unread, S.closed, S.settingsTab, S.net, VIEW === 'chat' ? (S.chat[S.net] || []).length : 0]);
+  if (sig === lastSig && $('#app').firstChild) return;
+  lastSig = sig;
   if (VIEW === 'chat') renderChatWindow();
   else if (VIEW === 'settings') renderSettingsWindow();
   else renderMainWindow();
@@ -856,7 +898,10 @@ function profileDialog() {
 
 // ------------------------------------------------------------ invitations
 
+let polling = false;
 async function pollLinks() {
+  if (polling) return;
+  polling = true;
   try {
     const r = await (await fetch('/ui/poll')).json();
     for (const link of r.links || []) {
@@ -867,7 +912,7 @@ async function pollLinks() {
       }
       joinDialog(link);
     }
-  } catch { /* UI server gone */ }
+  } catch { /* UI server gone */ } finally { polling = false; }
 }
 
 // ------------------------------------------------------------------- init

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -136,6 +137,13 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/api/"):
+		if r.URL.Path != "/api/events" {
+			// Never let a request to the service hang forever: the page
+			// has only a handful of connections to this server.
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			defer cancel()
+			r = r.WithContext(ctx)
+		}
 		s.proxy.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/ui/"):
 		s.serveUI(w, r)
