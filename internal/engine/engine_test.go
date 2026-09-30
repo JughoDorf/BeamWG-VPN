@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -124,6 +125,39 @@ func TestJoinDirect(t *testing.T) {
 		t.Fatalf("hub members: %+v", hs.Members)
 	}
 	waitFor(t, "hub sees member online", 10*time.Second, func() bool { return hub.Status().Members[1].Online })
+}
+
+// With a DNS name set as the external address (KeenDNS and the like) the
+// invitation carries the name instead of the public address, and the member
+// finds the hub by resolving it.
+func TestJoinByHostName(t *testing.T) {
+	hub := startHub(t, "none")
+	name := "localhost"
+	if err := hub.Apply(Settings{EndpointOverride: &name}); err != nil {
+		t.Fatal(err)
+	}
+	link, err := hub.Invite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err := invite.Parse(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "localhost:" + strconv.Itoa(int(hub.sock.Port()))
+	if inv.Host != want {
+		t.Fatalf("invitation host %q, want %q (%s)", inv.Host, want, link)
+	}
+	inv.Endpoints = nil // only the name
+	m := New(NewMemberConfig(inv), testOptions(t, "member"))
+	if err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Stop)
+	waitFor(t, "member online via host name", 15*time.Second, func() bool { return m.Status().State == StateOnline })
+	if m.Config().HubHost != want {
+		t.Fatalf("member hub host %q", m.Config().HubHost)
+	}
 }
 
 func TestJoinViaSignaling(t *testing.T) {

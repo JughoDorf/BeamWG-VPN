@@ -10,8 +10,10 @@ package invite
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/jughodorf/beamwg-vpn/internal/netconf"
@@ -29,6 +31,10 @@ type Invite struct {
 	Secret    netconf.Secret
 	// Endpoints are candidate public/LAN addresses of the hub, best first.
 	Endpoints []netip.AddrPort
+	// Host is a DNS name of the hub with the port (e.g. a KeenDNS or other
+	// dynamic DNS name), resolved by the joining node. With a host the
+	// link does not need to carry the hub's public IP address.
+	Host string
 	// Signal optionally overrides the rendezvous service URL.
 	Signal string
 }
@@ -49,6 +55,9 @@ func (inv Invite) String() string {
 		}
 		q.Set("ep", strings.Join(eps, ","))
 	}
+	if inv.Host != "" {
+		q.Set("host", inv.Host)
+	}
 	if inv.Signal != "" {
 		q.Set("sig", inv.Signal)
 	}
@@ -56,7 +65,7 @@ func (inv Invite) String() string {
 	var b strings.Builder
 	b.WriteString(Scheme + "://join?")
 	first := true
-	for _, k := range []string{"net", "name", "pubkey", "key", "ep", "sig"} {
+	for _, k := range []string{"net", "name", "pubkey", "key", "ep", "host", "sig"} {
 		v := q.Get(k)
 		if v == "" {
 			continue
@@ -126,6 +135,12 @@ func Parse(s string) (Invite, error) {
 		}
 		inv.Endpoints = append(inv.Endpoints, ap)
 	}
+	if h := strings.TrimSpace(q.Get("host")); h != "" {
+		if !ValidHost(h) {
+			return Invite{}, fmt.Errorf("invitation link: bad host %q", h)
+		}
+		inv.Host = h
+	}
 	if sig := strings.TrimSpace(q.Get("sig")); sig != "" {
 		if !validSignal(sig) {
 			return Invite{}, errors.New("invitation link: bad signaling URL")
@@ -150,4 +165,29 @@ func validSignal(s string) bool {
 		kind, scheme = "ntfy", u.Scheme
 	}
 	return (kind == "ntfy" || kind == "firebase" || kind == "supabase") && (scheme == "http" || scheme == "https")
+}
+
+// ValidHost checks a "name:port" address with a DNS name (or IP) host.
+func ValidHost(s string) bool {
+	host, port, err := net.SplitHostPort(s)
+	if err != nil || host == "" || len(host) > 253 {
+		return false
+	}
+	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }

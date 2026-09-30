@@ -75,7 +75,10 @@ type NetworkConfig struct {
 	HubIP        netip.Addr `json:"hub_ip,omitzero"`
 	HubName      string     `json:"hub_name,omitempty"`
 	HubEndpoints []string   `json:"hub_endpoints,omitempty"`
-	Joined       bool       `json:"joined,omitempty"`
+	// HubHost is the hub's DNS name with port (dynamic DNS such as
+	// KeenDNS), resolved periodically.
+	HubHost string `json:"hub_host,omitempty"`
+	Joined  bool   `json:"joined,omitempty"`
 
 	// Hub side.
 	Members          []*Member   `json:"members,omitempty"`

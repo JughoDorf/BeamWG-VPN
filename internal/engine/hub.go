@@ -142,6 +142,7 @@ func (e *Engine) joinInfoLocked(m *Member) *ctrl.JoinInfo {
 		HubCands: e.candStringsLocked(),
 		Signal:   e.cfg.Signal,
 		HubName:  e.opts.Profile(),
+		HubHost:  e.hubHostLocked(),
 	}
 }
 

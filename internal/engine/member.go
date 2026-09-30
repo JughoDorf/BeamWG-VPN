@@ -9,12 +9,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/jughodorf/beamwg-vpn/internal/ctrl"
+	"github.com/jughodorf/beamwg-vpn/internal/invite"
 	"github.com/jughodorf/beamwg-vpn/internal/netconf"
 	"github.com/jughodorf/beamwg-vpn/internal/signal"
 	"github.com/jughodorf/beamwg-vpn/internal/wgkey"
@@ -46,6 +49,11 @@ func (e *Engine) startMember() error {
 	joined := e.cfg.Joined
 	e.lostAt = now
 	e.mu.Unlock()
+
+	// A DNS name (KeenDNS, DuckDNS...) is resolved before joining and
+	// then periodically: dynamic addresses change.
+	e.resolveHubHost()
+	e.goFn(e.resolveHubHostLoop)
 
 	if !joined {
 		if err := e.doJoin(); err != nil {
@@ -179,6 +187,9 @@ func (e *Engine) applyJoinInfo(info *ctrl.JoinInfo, src netip.AddrPort) error {
 	e.cfg.Joined = true
 	if info.Signal != "" && e.cfg.Signal == "" {
 		e.cfg.Signal = info.Signal
+	}
+	if info.HubHost != "" && invite.ValidHost(info.HubHost) {
+		e.cfg.HubHost = info.HubHost
 	}
 	e.hub.ip = hubIP
 	e.hub.name = info.HubName
@@ -611,5 +622,71 @@ func (e *Engine) Leave() {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, e.hubURL("/v1/leave"), nil)
 	if resp, err := http.DefaultClient.Do(req); err == nil {
 		resp.Body.Close()
+	}
+}
+
+// hubHostRefresh is how often the hub's DNS name is resolved again.
+const hubHostRefresh = 2 * time.Minute
+
+func (e *Engine) resolveHubHostLoop() {
+	t := time.NewTicker(hubHostRefresh)
+	defer t.Stop()
+	for {
+		select {
+		case <-e.ctx.Done():
+			return
+		case <-t.C:
+			e.resolveHubHost()
+		}
+	}
+}
+
+// resolveHubHost looks up the hub's DNS name and puts the addresses first
+// among the hub candidates.
+func (e *Engine) resolveHubHost() {
+	e.mu.Lock()
+	hostport := e.cfg.HubHost
+	e.mu.Unlock()
+	if hostport == "" {
+		return
+	}
+	host, portStr, err := net.SplitHostPort(hostport)
+	if err != nil {
+		return
+	}
+	port, _ := strconv.Atoi(portStr)
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip4", host)
+	if err != nil {
+		e.logf("cannot resolve %s: %v", host, err)
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.hub == nil {
+		return
+	}
+	var front []netip.AddrPort
+	for _, ip := range ips {
+		ap := netip.AddrPortFrom(ip.Unmap(), uint16(port))
+		if !slices.Contains(front, ap) {
+			front = append(front, ap)
+		}
+	}
+	changed := false
+	for _, ap := range front {
+		if !slices.Contains(e.hub.dirCands, ap) {
+			changed = true
+		}
+	}
+	rest := slices.DeleteFunc(slices.Clone(e.hub.dirCands), func(c netip.AddrPort) bool { return slices.Contains(front, c) })
+	e.hub.dirCands = append(front, rest...)
+	if len(e.hub.dirCands) > maxCands {
+		e.hub.dirCands = e.hub.dirCands[:maxCands]
+	}
+	if changed {
+		e.debugf("%s resolves to %v", host, front)
+		e.hub.nextProbe = time.Now()
 	}
 }

@@ -23,26 +23,11 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-qr" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2z" fill="currentColor"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21a8 8 0 0 1 16 0" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
 </svg>
 
-<header class="topbar">
-  <div class="brand"><img src="icon-192.png" alt=""><span>BeamWG</span></div>
-  <button class="profile" id="profileBtn" title="Имя этого компьютера в сетях"><svg><use href="#i-user"/></svg><span id="profileName">…</span></button>
-  <div class="spacer"></div>
-  <button class="btn primary" id="createBtn"><svg><use href="#i-plus"/></svg>Создать сеть</button>
-  <button class="btn" id="joinBtn"><svg><use href="#i-link"/></svg>Присоединиться</button>
-  <button class="icon-btn" id="logsBtn" title="Журнал"><svg><use href="#i-log"/></svg></button>
-  <button class="icon-btn" id="settingsBtn" title="Настройки"><svg><use href="#i-gear"/></svg></button>
-</header>
-
-<div class="layout">
-  <aside class="sidebar">
-    <div class="sidebar-head">Сети <span id="netCount" class="muted"></span></div>
-    <div id="networks" class="networks"></div>
-  </aside>
-  <main id="main" class="main"></main>
-</div>
+<div id="app" class="app"></div>
 
 <div id="serviceDown" class="overlay hidden">
   <div class="card center-card">

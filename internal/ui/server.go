@@ -42,11 +42,15 @@ type server struct {
 
 // Hooks are platform actions triggered from the web page.
 type Hooks struct {
-	Quit           func()
-	StartService   func() error
-	Autostart      func() (bool, error)
-	SetAutostart   func(bool) error
-	OpenURL        func(string) error
+	Quit         func()
+	StartService func() error
+	Autostart    func() (bool, error)
+	SetAutostart func(bool) error
+	OpenURL      func(string) error
+	// OpenWindow opens a separate native window: view "chat" (for a
+	// network) or "settings". Nil in the browser, where the page opens
+	// a popup itself.
+	OpenWindow     func(view, network string) error
 	PlatformNative bool // true when running inside the native window
 }
 
@@ -113,7 +117,14 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if t := r.URL.Query().Get("t"); t != "" && r.URL.Path == "/" {
 		if subtle.ConstantTimeCompare([]byte(t), []byte(s.token)) == 1 {
 			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: s.token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(w, r, "/", http.StatusFound)
+			// Keep the other parameters (which window to show).
+			q := r.URL.Query()
+			q.Del("t")
+			target := "/"
+			if len(q) > 0 {
+				target += "?" + q.Encode()
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
 	}
@@ -165,6 +176,7 @@ func (s *server) serveUI(w http.ResponseWriter, r *http.Request) {
 			"can_quit":            s.hooks.Quit != nil,
 			"can_start":           s.hooks.StartService != nil,
 			"autostart_supported": s.hooks.SetAutostart != nil,
+			"windows":             s.hooks.OpenWindow != nil,
 		}, nil)
 	case "/ui/poll":
 		// Links forwarded by other instances and "show window" requests.
@@ -199,6 +211,17 @@ func (s *server) serveUI(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
 		reply(w, map[string]bool{"ok": true}, s.hooks.SetAutostart(req.Enabled))
+	case "/ui/window":
+		if r.Method != http.MethodPost || s.hooks.OpenWindow == nil {
+			http.Error(w, "not supported", http.StatusBadRequest)
+			return
+		}
+		var req struct {
+			View    string `json:"view"`
+			Network string `json:"net"`
+		}
+		json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req)
+		reply(w, map[string]bool{"ok": true}, s.hooks.OpenWindow(req.View, req.Network))
 	case "/ui/open":
 		var req struct {
 			URL string `json:"url"`

@@ -49,6 +49,7 @@ type JoinInfo struct {
 	HubCands  []string            `json:"hub_cands,omitempty"`
 	Signal    string              `json:"sig,omitempty"`
 	HubName   string              `json:"hub_name,omitempty"`
+	HubHost   string              `json:"hub_host,omitempty"`
 	Broadcast bool                `json:"bcast,omitempty"`
 }
 

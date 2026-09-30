@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"net"
 	"net/netip"
 	"sort"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jughodorf/beamwg-vpn/internal/chat"
 	"github.com/jughodorf/beamwg-vpn/internal/invite"
+	"github.com/jughodorf/beamwg-vpn/internal/magicsock"
 	"github.com/jughodorf/beamwg-vpn/internal/netconf"
 	"github.com/jughodorf/beamwg-vpn/internal/portmap"
 	"github.com/jughodorf/beamwg-vpn/internal/signal"
@@ -217,15 +219,23 @@ func (e *Engine) Invite() (string, error) {
 	}
 	if e.cfg.Role == RoleHub {
 		inv.HubKey = e.myKey
-		for _, c := range e.cands {
-			if c.Addr().Is4() {
+		// With a DNS name (KeenDNS etc.) the link carries the name instead
+		// of the public IP address; LAN addresses are kept for players on
+		// the same local network.
+		inv.Host = e.hubHostLocked()
+		for _, pass := range []bool{true, false} {
+			for _, c := range e.cands {
+				if c.Addr().Is4() != pass {
+					continue
+				}
+				if inv.Host != "" && magicsock.IsPublic(c.Addr()) {
+					continue
+				}
 				add(c)
 			}
 		}
-		for _, c := range e.cands {
-			add(c)
-		}
 	} else {
+		inv.Host = e.cfg.HubHost
 		if !e.cfg.Joined {
 			return "", errors.New("not joined yet")
 		}
@@ -244,6 +254,26 @@ func (e *Engine) Invite() (string, error) {
 		inv.Signal = e.cfg.Signal
 	}
 	return inv.String(), nil
+}
+
+// hubHostLocked returns the manually set external address when it is a DNS
+// name (not an IP address), with the port.
+func (e *Engine) hubHostLocked() string {
+	ov := e.cfg.EndpointOverride
+	if ov == "" {
+		return ""
+	}
+	host, _, err := net.SplitHostPort(ov)
+	if err != nil {
+		return ""
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return ""
+	}
+	if !invite.ValidHost(ov) {
+		return ""
+	}
+	return ov
 }
 
 func contains(list []netip.AddrPort, a netip.AddrPort) bool {

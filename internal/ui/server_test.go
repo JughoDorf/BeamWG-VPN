@@ -136,3 +136,16 @@ func TestServerQueuesLinks(t *testing.T) {
 		t.Fatalf("links delivered twice: %q", p.Links)
 	}
 }
+
+// The access secret in the address is exchanged for a cookie; the other
+// parameters (which window to show) must survive the redirect.
+func TestLoginKeepsWindowParameters(t *testing.T) {
+	s := startTestServer(t)
+	r := get(t, noRedirect(), s, "/?t="+s.token+"&view=chat&net=abc", nil)
+	if r.StatusCode != http.StatusFound {
+		t.Fatalf("status %d", r.StatusCode)
+	}
+	if loc := r.Header.Get("Location"); loc != "/?net=abc&view=chat" {
+		t.Fatalf("redirect to %q", loc)
+	}
+}

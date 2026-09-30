@@ -183,6 +183,7 @@ func NewMemberConfig(inv invite.Invite) NetworkConfig {
 		PrivateKey: wgkey.MustNewPrivate(),
 		HubKey:     inv.HubKey,
 		Signal:     inv.Signal,
+		HubHost:    inv.Host,
 		Enabled:    true,
 		Relay:      true,
 		Created:    time.Now(),

@@ -94,6 +94,21 @@ func TestSignalURLs(t *testing.T) {
 	}
 }
 
+func TestHost(t *testing.T) {
+	inv := sample()
+	inv.Host = "myhome.keenetic.pro:41000"
+	got, err := Parse(inv.String())
+	if err != nil || got.Host != inv.Host {
+		t.Fatalf("host round trip: %q %v", got.Host, err)
+	}
+	for _, bad := range []string{"myhome.keenetic.pro", "bad_name.com:1", "x.com:0", "x.com:70000", "-a.com:5"} {
+		inv.Host = bad
+		if _, err := Parse(inv.String()); err == nil {
+			t.Errorf("accepted host %q", bad)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	inv := sample()
 	cases := []string{
