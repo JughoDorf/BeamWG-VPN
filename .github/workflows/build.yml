@@ -145,13 +145,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Release notes
+        run: |
+          sed -e "s|{{VERSION}}|${GITHUB_REF_NAME#v}|g" -e "s|{{TAG}}|$GITHUB_REF_NAME|g" \
+            -e "s|{{REPO}}|$GITHUB_REPOSITORY|g" packaging/release-notes.md > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
+          name: BeamWG ${{ github.ref_name }}
+          body_path: release-notes.md
           files: dist/*
           generate_release_notes: true
