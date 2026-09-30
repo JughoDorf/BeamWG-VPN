@@ -71,7 +71,25 @@ func (e *Engine) publicEndpointLocked() (ep, source, warning string) {
 	}
 	if m := e.mapping; m != nil && m.External.IsValid() {
 		if magicsock.IsPublic(m.External.Addr()) {
-			return m.External.String(), m.Method, ""
+			// STUN shows where this computer's traffic really leaves for the
+			// Internet. A different address means the router's own address
+			// is not the way out: a VPN on the router or the computer, or
+			// NAT at the provider. Replies to phones then leave from another
+			// address and the mobile network drops them.
+			var other netip.Addr
+			for _, r := range e.reflexive {
+				if r.Addr().Is4() {
+					if r.Addr() == m.External.Addr() {
+						other = netip.Addr{}
+						break
+					}
+					other = r.Addr()
+				}
+			}
+			if other.IsValid() {
+				warning = fmt.Sprintf("Роутер открыл порт на адресе %s, но в интернет этот компьютер выходит с адреса %s. Обычно так бывает, когда включён VPN (на роутере или на компьютере) или провайдер делает свой NAT. Телефоны и компьютеры из интернета не смогут подключиться: исключите этот компьютер (или UDP-порт %d) из VPN, либо узнайте у провайдера о белом IP.", m.External.Addr(), other, port)
+			}
+			return m.External.String(), m.Method, warning
 		}
 		warning = fmt.Sprintf("Роутер открыл порт, но сам получил от провайдера внутренний адрес %s (двойной NAT / CGNAT). Телефоны из интернета не смогут подключиться — нужен белый IP или проброс порта на вышестоящем роутере.", m.External.Addr())
 	}

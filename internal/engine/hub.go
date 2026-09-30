@@ -559,6 +559,11 @@ func (e *Engine) pollWG() {
 		if online != p.online {
 			p.online = online
 			changed = true
+			if online {
+				e.logf("%s (%s) connected from %s", p.name, p.ip, st.Endpoint)
+			} else {
+				e.logf("%s (%s) disconnected (last handshake %s ago)", p.name, p.ip, now.Sub(st.Handshake).Round(time.Second))
+			}
 		}
 	}
 	newState := ""

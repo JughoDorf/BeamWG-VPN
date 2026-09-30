@@ -15,6 +15,7 @@ import (
 	"github.com/jughodorf/beamwg-vpn/internal/invite"
 	"github.com/jughodorf/beamwg-vpn/internal/netconf"
 	"github.com/jughodorf/beamwg-vpn/internal/platform"
+	"github.com/jughodorf/beamwg-vpn/internal/portmap"
 	"github.com/jughodorf/beamwg-vpn/internal/signal"
 )
 
@@ -239,4 +240,29 @@ func TestPhoneConfig(t *testing.T) {
 		t.Fatal("phone not listed")
 	}
 	_ = netconf.DefaultMTU
+}
+
+// The router maps the port on its own address, but traffic leaves through
+// another one (VPN on the router, provider NAT): phones cannot connect, and
+// the user must be told why.
+func TestEndpointWarnsWhenExitAddressDiffers(t *testing.T) {
+	hub := startHub(t, "none")
+	port := hub.sock.Port()
+	check := func(refl string) string {
+		hub.mu.Lock()
+		defer hub.mu.Unlock()
+		hub.mapping = &portmap.Mapping{Method: "UPnP", External: netip.MustParseAddrPort("77.82.87.250:" + strconv.Itoa(int(port)))}
+		hub.reflexive = []netip.AddrPort{netip.MustParseAddrPort(refl + ":" + strconv.Itoa(int(port)))}
+		ep, src, warn := hub.publicEndpointLocked()
+		if src != "UPnP" || !strings.HasPrefix(ep, "77.82.87.250:") {
+			t.Fatalf("endpoint %s (%s)", ep, src)
+		}
+		return warn
+	}
+	if w := check("85.155.125.84"); !strings.Contains(w, "85.155.125.84") || !strings.Contains(w, "VPN") {
+		t.Fatalf("no warning for a different exit address: %q", w)
+	}
+	if w := check("77.82.87.250"); w != "" {
+		t.Fatalf("unexpected warning: %q", w)
+	}
 }
