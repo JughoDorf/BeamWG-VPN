@@ -1,14 +1,10 @@
-# Build output
+# Build output (scripts/build-*.sh)
 /dist/
 /build/
 *.exe
 *.syso
 /beamwg
 /beamwg-signal
-
-# Downloaded dependencies for packaging
-/installer/wintun/
-/installer/*.dll
 
 # Editors / OS
 .idea/

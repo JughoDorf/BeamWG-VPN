@@ -1,0 +1,157 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+      - name: go vet (linux, windows)
+        run: |
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+      - name: go test
+        run: go test -count=1 ./...
+      # amneziawg-go v0.2.19 rewrites its header settings on every IpcSet
+      # without synchronisation (harmless: the same values are written back;
+      # fixed upstream after the release), so the race detector runs on the
+      # packages that do not drive AmneziaWG devices.
+      - name: go test -race
+        run: go test -race -count=1 $(go list ./... | grep -v -e /internal/engine -e /internal/magicsock)
+
+  test-windows:
+    name: Unit tests (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: go test
+        run: go test -count=1 ./...
+
+  e2e:
+    name: End-to-end (NAT, hole punching, AmneziaWG phone)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install network tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tcpdump iptables iproute2 build-essential
+      - name: Build the reference AmneziaWG (what the phone app runs)
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-go
+          (cd amneziawg-go && go build -o "$RUNNER_TEMP/bin/amneziawg-go" .)
+          git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-tools
+          make -C amneziawg-tools/src -j"$(nproc)"
+          cp amneziawg-tools/src/wg "$RUNNER_TEMP/bin/awg"
+      - name: Build BeamWG
+        run: go build -o "$RUNNER_TEMP/bin/beamwg" ./cmd/beamwg
+      - name: Run the scenario
+        run: |
+          sudo python3 test/e2e/e2e.py --bin "$RUNNER_TEMP/bin/beamwg" \
+            --awg-go "$RUNNER_TEMP/bin/amneziawg-go" --awg "$RUNNER_TEMP/bin/awg" \
+            --keep 2>&1 | tee e2e.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Collect logs
+        if: failure()
+        run: |
+          mkdir -p e2e-logs
+          sudo sh -c 'cp -r /tmp/beamwg-e2e-*/*.log e2e-logs/ 2>/dev/null || true'
+          sudo chown -R "$(id -u)" e2e-logs
+          cp e2e.log e2e-logs/ || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-logs
+          path: e2e-logs
+
+  windows:
+    name: Windows installer
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # version from tags
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install NSIS
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis zip unzip
+      - name: Build
+        env:
+          WEBVIEW2: "1"
+        run: scripts/build-windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beamwg-windows
+          path: |
+            dist/BeamWG-Setup-*.exe
+            dist/BeamWG-*-windows-*.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux binaries
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beamwg-linux
+          path: dist/BeamWG-*-linux-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, test-windows, e2e, windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

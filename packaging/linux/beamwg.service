@@ -1,0 +1,32 @@
+# BeamWG service for Linux (systemd).
+#
+#   sudo install -m 755 beamwg /usr/local/bin/beamwg
+#   sudo install -m 644 packaging/linux/beamwg.service /etc/systemd/system/
+#   sudo groupadd --system beamwg && sudo usermod -aG beamwg "$USER"   # optional: CLI/UI without sudo
+#   sudo systemctl enable --now beamwg
+#
+# The control socket is /run/beamwg/beamwg.sock (root and the "beamwg"
+# group); networks and keys live in /var/lib/beamwg.
+[Unit]
+Description=BeamWG VPN (virtual LAN on AmneziaWG)
+Documentation=https://github.com/JughoDorf/BeamWG-VPN
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/beamwg daemon --state /var/lib/beamwg --log /var/log/beamwg.log
+Restart=on-failure
+RestartSec=3
+# Stopping disconnects the networks and releases the router port mappings.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+# Needs /dev/net/tun and the ip tool (iproute2) to configure the interfaces.
+DeviceAllow=/dev/net/tun rw
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
