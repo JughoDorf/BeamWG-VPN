@@ -6,12 +6,17 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a GitHub release with this version, e.g. 0.1.0 (creates the tag v<version> on the selected branch). Empty: only build."
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,6 +24,15 @@ jobs:
     name: Unit tests (Linux)
     runs-on: ubuntu-24.04
     steps:
+      - name: Check the release version
+        if: inputs.release != ''
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if ! [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "Version must look like 1.2.3 or 1.2.3-beta.1, got '$RELEASE'"
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
@@ -109,6 +123,7 @@ jobs:
       - name: Build
         env:
           WEBVIEW2: "1"
+          VERSION: ${{ inputs.release }} # empty: from the git tag
         run: scripts/build-windows.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -130,6 +145,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build
+        env:
+          VERSION: ${{ inputs.release }}
         run: scripts/build-linux.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -137,13 +154,17 @@ jobs:
           path: dist/BeamWG-*-linux-*.tar.gz
           if-no-files-found: error
 
+  # Runs for pushed v* tags and for manual runs with a version (the tag is
+  # then created together with the release).
   release:
     name: GitHub release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
     needs: [test, test-windows, e2e, windows, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', inputs.release) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -156,11 +177,14 @@ jobs:
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Release notes
         run: |
-          sed -e "s|{{VERSION}}|${GITHUB_REF_NAME#v}|g" -e "s|{{TAG}}|$GITHUB_REF_NAME|g" \
+          sed -e "s|{{VERSION}}|${TAG#v}|g" -e "s|{{TAG}}|$TAG|g" \
             -e "s|{{REPO}}|$GITHUB_REPOSITORY|g" packaging/release-notes.md > release-notes.md
       - uses: softprops/action-gh-release@v2
         with:
-          name: BeamWG ${{ github.ref_name }}
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: BeamWG ${{ env.TAG }}
           body_path: release-notes.md
           files: dist/*
           generate_release_notes: true
+          prerelease: ${{ contains(env.TAG, '-') }}
