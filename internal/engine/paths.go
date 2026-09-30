@@ -67,6 +67,7 @@ type peer struct {
 	wgEndpoint netip.AddrPort
 	handshake  time.Time
 	rx, tx     uint64
+	rxAt       time.Time // when rx last grew
 
 	// Hub side: candidates reported by the member itself.
 	reported []netip.AddrPort

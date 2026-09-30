@@ -527,6 +527,9 @@ func (e *Engine) pollWG() {
 		if p == nil {
 			continue
 		}
+		if st.Rx > p.rx {
+			p.rxAt = now
+		}
 		p.rx, p.tx, p.handshake = st.Rx, st.Tx, st.Handshake
 		if e.cfg.Role != RoleHub {
 			p.wgEndpoint = st.Endpoint
@@ -549,7 +552,9 @@ func (e *Engine) pollWG() {
 				save = true
 			}
 		}
-		online := !st.Handshake.IsZero() && now.Sub(st.Handshake) < onlineWindow
+		// Keepalives arrive every 25 s; handshakes only every ~2 minutes.
+		online := (!st.Handshake.IsZero() && now.Sub(st.Handshake) < onlineWindow) ||
+			(!p.rxAt.IsZero() && now.Sub(p.rxAt) < time.Minute)
 		if online != p.online {
 			p.online = online
 			changed = true
