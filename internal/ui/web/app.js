@@ -506,7 +506,7 @@ function infoTab(n) {
     kv('Обфускация AmneziaWG', h('span', { class: 'mono small' }, `Jc=${o.jc} Jmin=${o.jmin} Jmax=${o.jmax} S1=${o.s1} S2=${o.s2} H1=${o.h1} H2=${o.h2} H3=${o.h3} H4=${o.h4}`)),
     kv('MTU', n.mtu),
     kv('Ретрансляция broadcast', n.stats ? `отправлено ${n.stats.broadcasts_relayed}, получено ${n.stats.relay_received}` + (hub ? `, маршрутизировано хабом ${n.stats.forwarded}` : '') : '—'),
-    kv('Сигналинг', n.signal || 'по умолчанию (настройки программы)'));
+    kv('Сигналинг', n.signal || 'https://ntfy.sh (по умолчанию)'));
 
   const form = h('div', { class: 'card', style: 'padding:14px 16px' });
   const name = h('input', { type: 'text', value: n.name, maxlength: 48 });

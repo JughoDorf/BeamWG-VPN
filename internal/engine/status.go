@@ -12,6 +12,7 @@ import (
 	"github.com/jughodorf/beamwg-vpn/internal/invite"
 	"github.com/jughodorf/beamwg-vpn/internal/netconf"
 	"github.com/jughodorf/beamwg-vpn/internal/portmap"
+	"github.com/jughodorf/beamwg-vpn/internal/signal"
 	"github.com/jughodorf/beamwg-vpn/internal/wgkey"
 )
 
@@ -239,7 +240,7 @@ func (e *Engine) Invite() (string, error) {
 		}
 	}
 	inv.Endpoints = eps
-	if e.cfg.Signal != "" && e.cfg.Signal != e.opts.DefaultSignal {
+	if e.cfg.Signal != "" && e.cfg.Signal != signal.DefaultURL {
 		inv.Signal = e.cfg.Signal
 	}
 	return inv.String(), nil

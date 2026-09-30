@@ -98,6 +98,23 @@ func setAutostart(on bool) error {
 	return k.SetStringValue("BeamWG", `"`+exePath()+`" --hidden`)
 }
 
+// enableAutostartOnFirstRun turns autostart on the first time a user opens
+// BeamWG (the tray icon is how people reach their networks and how paused
+// networks come back after a reboot). Turning it off in the settings sticks.
+func enableAutostartOnFirstRun() {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\BeamWG`, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if _, _, err := k.GetIntegerValue("AutostartInitialized"); err == nil {
+		return
+	}
+	if setAutostart(true) == nil {
+		_ = k.SetDWordValue("AutostartInitialized", 1)
+	}
+}
+
 func (s *shell) hooks() Hooks {
 	return Hooks{
 		PlatformNative: true,
@@ -111,6 +128,7 @@ func (s *shell) hooks() Hooks {
 
 func (s *shell) run(u string, opts Options, onExit func()) int {
 	setDPIAware()
+	enableAutostartOnFirstRun()
 	s.url = u
 	if !opts.Hidden {
 		s.show(u)

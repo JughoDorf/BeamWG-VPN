@@ -99,7 +99,40 @@ func ConfigureInterface(dev tun.Device, opt InterfaceOptions) error {
 	if opt.PrivateProfile {
 		go setPrivateProfile(luid, opt.Logf)
 	}
+	go allowPing(opt.Address.Masked(), opt.Logf)
 	return nil
+}
+
+// HiddenCommand prepares a console tool to run without flashing a window.
+// cmdLine is the complete argument string: netsh has its own quoting rules
+// (program="C:\Program Files\...") that exec's argument escaping breaks.
+func HiddenCommand(name, cmdLine string) *exec.Cmd {
+	cmd := exec.Command(name)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+		CmdLine:       name + " " + cmdLine,
+	}
+	return cmd
+}
+
+// allowPing adds an inbound firewall rule for ICMP echo requests from the
+// network's subnet. Windows blocks ping by default, and ping is the first
+// thing people try in a new virtual network. Removed on uninstall.
+func allowPing(subnet netip.Prefix, logf func(string, ...any)) {
+	name := "BeamWG-ping-" + subnet.String()
+	if HiddenCommand("netsh.exe", "advfirewall firewall show rule name="+name).Run() == nil {
+		return // already there
+	}
+	out, err := HiddenCommand("netsh.exe", "advfirewall firewall add rule name="+name+
+		" dir=in action=allow protocol=icmpv4:8,any remoteip="+subnet.String()+" enable=yes profile=any").CombinedOutput()
+	if logf != nil {
+		if err != nil {
+			logf("firewall rule for ping from %s: %v %s", subnet, err, strings.TrimSpace(string(out)))
+		} else {
+			logf("firewall: ping allowed from %s", subnet)
+		}
+	}
 }
 
 func cleanupStaleAddresses(addresses []netip.Prefix, logf func(string, ...any)) {
@@ -140,8 +173,7 @@ func setPrivateProfile(luid winipcfg.LUID, logf func(string, ...any)) {
 	var lastErr string
 	for i := 0; i < 20; i++ {
 		time.Sleep(2 * time.Second)
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+		cmd := HiddenCommand("powershell.exe", `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "`+script+`"`)
 		out, err := cmd.CombinedOutput()
 		if err == nil {
 			if logf != nil {

@@ -45,7 +45,7 @@ const usage = `BeamWG %s — виртуальные локальные сети 
   beamwg create <имя> [--subnet 10.144.5.0/24] [--port N]
   beamwg join <ссылка>                    присоединиться по приглашению
   beamwg invite <сеть>                    ссылка для других ПК
-  beamwg phone add <сеть> <имя> [--png FILE] [--conf FILE]
+  beamwg phone add <сеть> <имя> [--png=FILE] [--conf=FILE]
   beamwg phone show <сеть> <ключ|IP>      QR-код существующего телефона
   beamwg up|down <сеть>                   подключить / отключить
   beamwg leave <сеть>                     покинуть (или удалить свою) сеть
@@ -155,9 +155,13 @@ func serviceCmd(args []string) error {
 	case "uninstall":
 		return daemon.UninstallService()
 	case "start":
-		return daemon.ControlService(true)
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return daemon.StartService(exe)
 	case "stop":
-		return daemon.ControlService(false)
+		return daemon.StopService()
 	}
 	return fmt.Errorf("неизвестная команда %q", args[0])
 }

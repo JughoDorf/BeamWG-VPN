@@ -45,12 +45,11 @@ func (t *nullTUN) Close() error {
 	return nil
 }
 
-func testOptions(t *testing.T, name string, sig string) Options {
+func testOptions(t *testing.T, name string) Options {
 	return Options{
-		Profile:       func() string { return name },
-		Version:       "test",
-		STUNServers:   []string{"127.0.0.1:9"}, // unreachable: no STUN in unit tests
-		DefaultSignal: sig,
+		Profile:     func() string { return name },
+		Version:     "test",
+		STUNServers: []string{"127.0.0.1:9"}, // unreachable: no STUN in unit tests
 		Logf: func(f string, a ...any) {
 			if testing.Verbose() {
 				t.Logf(name+": "+f, a...)
@@ -77,7 +76,8 @@ func startHub(t *testing.T, sig string) *Engine {
 	t.Helper()
 	cfg := NewHubConfig("Test", netip.MustParsePrefix("10.144.77.0/24"), 0)
 	cfg.NoPortMapping = true
-	hub := New(cfg, testOptions(t, "hub", sig))
+	cfg.Signal = sig
+	hub := New(cfg, testOptions(t, "hub"))
 	if err := hub.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,8 @@ func startHub(t *testing.T, sig string) *Engine {
 	return hub
 }
 
+// memberFor joins hub with an invitation whose endpoints are replaced by
+// eps. The member learns the signaling service from the invitation only.
 func memberFor(t *testing.T, hub *Engine, eps []netip.AddrPort, sig string) *Engine {
 	t.Helper()
 	link, err := hub.Invite()
@@ -96,8 +98,11 @@ func memberFor(t *testing.T, hub *Engine, eps []netip.AddrPort, sig string) *Eng
 	if err != nil {
 		t.Fatal(err)
 	}
+	if inv.Signal != sig {
+		t.Fatalf("invitation names signaling %q, want %q", inv.Signal, sig)
+	}
 	inv.Endpoints = eps
-	m := New(NewMemberConfig(inv), testOptions(t, "member", sig))
+	m := New(NewMemberConfig(inv), testOptions(t, "member"))
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}

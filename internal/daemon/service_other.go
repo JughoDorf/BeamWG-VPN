@@ -10,7 +10,7 @@ import (
 // ServiceName is the service name.
 const ServiceName = "beamwg"
 
-var errNotWindows = errors.New("only available on Windows; use systemd (see packaging/beamwg.service)")
+var errNotWindows = errors.New("only available on Windows; use systemd (see packaging/linux/beamwg.service)")
 
 // IsService reports whether the process runs under the Windows SCM.
 func IsService() bool { return false }
@@ -24,8 +24,11 @@ func InstallService(exe string) error { return errNotWindows }
 // UninstallService is Windows only.
 func UninstallService() error { return errNotWindows }
 
-// ControlService is Windows only.
-func ControlService(start bool) error { return errNotWindows }
+// StartService is Windows only.
+func StartService(exe string) error { return errNotWindows }
+
+// StopService is Windows only.
+func StopService() error { return errNotWindows }
 
 // InstallDriver is Windows only.
 func InstallDriver() error { return errNotWindows }

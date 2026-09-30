@@ -126,12 +126,28 @@ func Parse(s string) (Invite, error) {
 		}
 		inv.Endpoints = append(inv.Endpoints, ap)
 	}
-	if sig := q.Get("sig"); sig != "" {
-		u, err := url.Parse(sig)
-		if err != nil || (u.Scheme != "https" && u.Scheme != "http" && u.Scheme != "firebase" && u.Scheme != "none") {
+	if sig := strings.TrimSpace(q.Get("sig")); sig != "" {
+		if !validSignal(sig) {
 			return Invite{}, errors.New("invitation link: bad signaling URL")
 		}
 		inv.Signal = sig
 	}
 	return inv, nil
+}
+
+// validSignal accepts the signaling service URLs understood by package
+// signal: [ntfy+|firebase+|supabase+]http(s)://host/..., or "none".
+func validSignal(s string) bool {
+	if s == "none" || s == "off" {
+		return true
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	kind, scheme, ok := strings.Cut(u.Scheme, "+")
+	if !ok {
+		kind, scheme = "ntfy", u.Scheme
+	}
+	return (kind == "ntfy" || kind == "firebase" || kind == "supabase") && (scheme == "http" || scheme == "https")
 }

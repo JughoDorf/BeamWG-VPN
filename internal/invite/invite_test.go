@@ -71,6 +71,29 @@ func TestParseVariants(t *testing.T) {
 	}
 }
 
+func TestSignalURLs(t *testing.T) {
+	for _, sig := range []string{
+		"none",
+		"https://ntfy.sh",
+		"http://203.0.113.10:8080",
+		"ntfy+https://ntfy.example.org",
+		"ntfy+http://10.0.0.1:8080",
+		"firebase+https://beamwg-demo-default-rtdb.firebaseio.com",
+		"supabase+https://abcd.supabase.co?key=anon.jwt.token",
+	} {
+		inv := sample()
+		inv.Signal = sig
+		got, err := Parse(inv.String())
+		if err != nil {
+			t.Errorf("%s: %v", sig, err)
+			continue
+		}
+		if got.Signal != sig {
+			t.Errorf("%s: parsed as %q", sig, got.Signal)
+		}
+	}
+}
+
 func TestParseErrors(t *testing.T) {
 	inv := sample()
 	cases := []string{
@@ -82,6 +105,8 @@ func TestParseErrors(t *testing.T) {
 		"beamwg://join?net=" + inv.NetworkID + "&pubkey=abc&key=" + inv.Secret.String(),
 		"beamwg://join?net=" + inv.NetworkID + "&pubkey=" + inv.HubKey.URLString() + "&key=" + inv.Secret.String() + "&ep=nonsense",
 		"beamwg://join?net=" + inv.NetworkID + "&pubkey=" + inv.HubKey.URLString() + "&key=" + inv.Secret.String() + "&sig=ftp://x",
+		"beamwg://join?net=" + inv.NetworkID + "&pubkey=" + inv.HubKey.URLString() + "&key=" + inv.Secret.String() + "&sig=mqtt+https://x",
+		"beamwg://join?net=" + inv.NetworkID + "&pubkey=" + inv.HubKey.URLString() + "&key=" + inv.Secret.String() + "&sig=https://",
 	}
 	for _, c := range cases {
 		if _, err := Parse(c); err == nil {

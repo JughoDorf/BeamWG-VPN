@@ -75,8 +75,6 @@ type Options struct {
 	GameMode bool
 	// PrivateProfile marks the adapter's network as Private on Windows.
 	PrivateProfile bool
-	// DefaultSignal is used when a network has no signaling URL.
-	DefaultSignal string
 	// Save persists a changed configuration.
 	Save func(NetworkConfig)
 	// Notify delivers events.
@@ -330,11 +328,9 @@ func (e *Engine) Start() error {
 	e.state = StateStarting
 	e.mu.Unlock()
 
-	sigURL := e.cfg.Signal
-	if sigURL == "" {
-		sigURL = e.opts.DefaultSignal
-	}
-	if sig, err := signal.New(sigURL, e.opts.HTTPClient); err != nil {
+	// A network keeps the signaling service it was created with (the hub
+	// listens there and invitations name it); empty means the default.
+	if sig, err := signal.New(e.cfg.Signal, e.opts.HTTPClient); err != nil {
 		e.logf("signaling disabled: %v", err)
 	} else {
 		e.sig = sig

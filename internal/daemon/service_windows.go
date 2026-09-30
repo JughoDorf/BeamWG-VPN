@@ -5,6 +5,9 @@ package daemon
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -64,8 +67,12 @@ func RunService(run func(ctx context.Context) error) error {
 	return svc.Run(ServiceName, &winService{run: run})
 }
 
-// InstallService registers (or updates) and starts the service.
+// InstallService registers (or updates) and starts the service. The service
+// runs from the graphical beamwg.exe when it sits next to exe, so that the
+// firewall rule and the process that owns the tunnel sockets are the same
+// program whichever binary performed the installation.
 func InstallService(exe string) error {
+	exe = serviceBinary(exe)
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -102,11 +109,43 @@ func InstallService(exe string) error {
 		{Type: mgr.ServiceRestart, Delay: 10 * time.Second},
 		{Type: mgr.ServiceRestart, Delay: 60 * time.Second},
 	}, 86400)
+	allowThroughFirewall(exe)
 	return s.Start()
+}
+
+// serviceBinary prefers beamwg.exe over the console beamwg-cli.exe.
+func serviceBinary(exe string) string {
+	if strings.EqualFold(filepath.Base(exe), "beamwg-cli.exe") {
+		gui := filepath.Join(filepath.Dir(exe), "beamwg.exe")
+		if _, err := os.Stat(gui); err == nil {
+			return gui
+		}
+	}
+	return exe
+}
+
+const firewallRule = "BeamWG"
+
+// allowThroughFirewall lets peers and phones reach the tunnel port: without
+// an inbound rule Windows drops unsolicited packets to the service, which
+// breaks phones connecting through the forwarded router port.
+func allowThroughFirewall(exe string) {
+	_ = platform.HiddenCommand("netsh.exe", `advfirewall firewall delete rule name=`+firewallRule).Run()
+	_ = platform.HiddenCommand("netsh.exe", `advfirewall firewall add rule name=`+firewallRule+
+		` dir=in action=allow program="`+exe+`" enable=yes profile=any`).Run()
+}
+
+// removeFirewallRules deletes the program rule and the per-network ping
+// rules created by the service (all are named "BeamWG...").
+func removeFirewallRules() {
+	_ = platform.HiddenCommand("powershell.exe", `-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "Remove-NetFirewallRule -DisplayName 'BeamWG*' -ErrorAction SilentlyContinue"`).Run()
 }
 
 func stopService(s *mgr.Service) error {
 	st, err := s.Control(svc.Stop)
+	if errors.Is(err, windows.ERROR_SERVICE_NOT_ACTIVE) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -130,6 +169,7 @@ func UninstallService() error {
 		return err
 	}
 	defer m.Disconnect()
+	removeFirewallRules()
 	s, err := m.OpenService(ServiceName)
 	if err != nil {
 		return nil // not installed
@@ -139,8 +179,34 @@ func UninstallService() error {
 	return s.Delete()
 }
 
-// ControlService starts or stops the installed service.
-func ControlService(start bool) error {
+// StartService starts the service, installing it first if it is not
+// registered yet (portable use: the window asks for elevation and runs
+// "beamwg service start").
+func StartService(exe string) error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	s, err := m.OpenService(ServiceName)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		m.Disconnect()
+		return InstallService(exe)
+	}
+	defer m.Disconnect()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	err = s.Start()
+	if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
+		return nil
+	}
+	return err
+}
+
+// StopService stops the service; stopping a stopped or missing service is
+// not an error.
+func StopService() error {
 	m, err := mgr.Connect()
 	if err != nil {
 		return err
@@ -148,16 +214,9 @@ func ControlService(start bool) error {
 	defer m.Disconnect()
 	s, err := m.OpenService(ServiceName)
 	if err != nil {
-		return err
+		return nil
 	}
 	defer s.Close()
-	if start {
-		err := s.Start()
-		if errors.Is(err, windows.ERROR_SERVICE_ALREADY_RUNNING) {
-			return nil
-		}
-		return err
-	}
 	return stopService(s)
 }
 

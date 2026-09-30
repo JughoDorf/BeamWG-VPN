@@ -50,6 +50,9 @@ type persisted struct {
 	Version  int                    `json:"version"`
 	Settings Settings               `json:"settings"`
 	Networks []engine.NetworkConfig `json:"networks"`
+	// Suspended is set when the user closed the application: the networks
+	// stay down (also after a reboot) until the application is opened.
+	Suspended bool `json:"suspended,omitempty"`
 }
 
 // Daemon is the running service.
@@ -140,6 +143,7 @@ func New(dir string, logs *logring.Ring) (*Daemon, error) {
 	}
 	p := d.st.Settings.Profile
 	d.profile.Store(&p)
+	d.suspended = d.st.Suspended
 	return d, nil
 }
 
@@ -175,6 +179,11 @@ func (d *Daemon) Start() {
 		d.logf("virtual adapters are not supported on %s: networks cannot be connected", runtime.GOOS)
 	}
 	d.mu.Lock()
+	if d.suspended {
+		d.mu.Unlock()
+		d.logf("networks are paused because BeamWG was closed; they reconnect when it is opened again")
+		return
+	}
 	var ids []string
 	for _, n := range d.st.Networks {
 		if n.Enabled {
@@ -214,23 +223,31 @@ func (d *Daemon) Shutdown() {
 // Suspend stops the networks without disabling them (used when the UI
 // exits and KeepRunning is off).
 func (d *Daemon) Suspend() {
-	d.mu.Lock()
-	d.suspended = true
-	d.mu.Unlock()
+	d.setSuspended(true)
 	d.Shutdown()
 	d.events.publish("state", nil)
 }
 
 // Resume restarts the enabled networks after Suspend.
 func (d *Daemon) Resume() {
-	d.mu.Lock()
-	was := d.suspended
-	d.suspended = false
-	d.mu.Unlock()
-	if was {
+	if d.setSuspended(false) {
 		d.Start()
 	}
 	d.events.publish("state", nil)
+}
+
+// setSuspended persists the flag and reports whether it changed.
+func (d *Daemon) setSuspended(on bool) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.suspended == on {
+		return false
+	}
+	d.suspended, d.st.Suspended = on, on
+	if err := d.saveLocked(); err != nil {
+		d.logf("save state: %v", err)
+	}
+	return true
 }
 
 func (d *Daemon) networkIndexLocked(id string) int {
@@ -247,7 +264,6 @@ func (d *Daemon) options() engine.Options {
 		STUNServers:    s.STUN,
 		GameMode:       s.GameMode,
 		PrivateProfile: s.PrivateProfile,
-		DefaultSignal:  s.Signal,
 		Logf:           d.logf,
 		HTTPClient:     &http.Client{},
 		Save:           d.onSave,
